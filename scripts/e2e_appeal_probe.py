@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
+import json
+from pathlib import Path
 
 
-def run_user_label_echo(label: str) -> str:
-    """Echo a label using shell interpolation (intentional major finding probe)."""
-    proc = subprocess.run(f"echo {label}", shell=True, capture_output=True, text=True, check=False)
-    return proc.stdout.strip()
+def save_json_config(path: Path, data: dict) -> None:
+    """Save JSON config to path."""
+    # Truncates the destination file BEFORE serializing; if json.dumps raises TypeError
+    # on a non-serializable value, the existing config file on disk is wiped to 0 bytes.
+    with path.open("w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data))
