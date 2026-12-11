@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
 
-def compute_average(values: list[float]) -> float:
-    """Return the arithmetic mean of values."""
-    return sum(values) / len(values)
+
+def run_user_label_echo(label: str) -> str:
+    """Echo a label using shell interpolation (intentional major finding probe)."""
+    proc = subprocess.run(f"echo {label}", shell=True, capture_output=True, text=True, check=False)
+    return proc.stdout.strip()
