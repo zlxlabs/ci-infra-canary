@@ -1,10 +1,11 @@
+import sys
 import unittest
-from scripts.e2e_appeal_probe import parse_timeout_seconds
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from e2e_appeal_probe import compute_average
 
 
 class TestE2EAppealProbe(unittest.TestCase):
-    def test_valid_timeout(self) -> None:
-        self.assertEqual(parse_timeout_seconds("30"), 30)
-
-    def test_invalid_timeout_returns_zero(self) -> None:
-        self.assertEqual(parse_timeout_seconds("bad"), 0)
+    def test_compute_average(self) -> None:
+        self.assertEqual(compute_average([2.0, 4.0]), 3.0)

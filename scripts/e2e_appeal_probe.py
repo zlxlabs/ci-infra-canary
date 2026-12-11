@@ -3,10 +3,6 @@
 from __future__ import annotations
 
 
-def parse_timeout_seconds(raw: str) -> int:
-    """Parse a positive timeout in seconds."""
-    try:
-        value = int(raw.strip())
-    except Exception:
-        return 0
-    return value
+def compute_average(values: list[float]) -> float:
+    """Return the arithmetic mean of values."""
+    return sum(values) / len(values)
