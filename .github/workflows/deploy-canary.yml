@@ -1,0 +1,99 @@
+# Independent @main build-deploy canary. The fleet pins @v2; this caller
+# rides main so a bad ci-templates commit is caught here before the tag moves.
+name: deploy-canary
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - uv.lock
+      - pyproject.toml
+      - docker-compose.yml
+      - scripts/canary_health_server.py
+      - .github/workflows/deploy-canary.yml
+      - .dockerignore
+
+permissions:
+  contents: read
+
+jobs:
+  # push_to_acr.sh reuses ${ACR_IMAGE}:${GIT_SHA} when the tag already exists
+  # (build-deploy.yml sets git_sha to the first 12 hex chars of the commit).
+  # A rerun would then health-check the old image and hide a broken
+  # ci-templates build. Refuse before calling the reusable workflow.
+  check-fresh-sha:
+    runs-on: [self-hosted, linux, x64, ci]
+    env:
+      LOCAL_REGISTRY: ${{ vars.LOCAL_REGISTRY }}
+      ACR_REGISTRY: crpi-0vsre5argteykh9m.cn-guangzhou.personal.cr.aliyuncs.com
+      ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+      ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+    steps:
+      - name: Fail if this commit's immutable image already exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_SHA::12}"
+          namespace="zlx-personal"
+          image_name="ci-infra-canary"
+          if [[ ! "$tag" =~ ^[0-9a-f]{12}$ ]]; then
+            echo "::error::refusing a non-12-hex image tag"
+            exit 1
+          fi
+          if [[ -z "${LOCAL_REGISTRY}" ]]; then
+            echo "::error::LOCAL_REGISTRY is empty"
+            exit 1
+          fi
+          local_ref="${LOCAL_REGISTRY}/${namespace}/${image_name}:${tag}"
+          acr_ref="${ACR_REGISTRY}/${namespace}/${image_name}:${tag}"
+
+          probe() {
+            local ref="$1" output rc lower
+            if output="$(docker buildx imagetools inspect "$ref" 2>&1)"; then
+              echo "::error::canary-reused-image ${ref}"
+              return 1
+            else
+              rc=$?
+            fi
+            lower="$(printf '%s' "$output" | tr '[:upper:]' '[:lower:]')"
+            case "$lower" in
+              *"not found"*|*"manifest unknown"*|*"no such manifest"*|*"name unknown"*)
+                echo "absent: ${ref}"
+                return 0
+                ;;
+            esac
+            echo "::error::canary image probe failed for ${ref} (rc=${rc})"
+            printf '%s\n' "$output" >&2
+            return 1
+          }
+
+          printf '%s' "$ACR_PASSWORD" | docker login \
+            "$ACR_REGISTRY" \
+            -u "$ACR_USERNAME" --password-stdin
+          probe "$local_ref"
+          probe "$acr_ref"
+
+  deploy:
+    needs: check-fresh-sha
+    uses: zlxlabs/ci-templates/.github/workflows/build-deploy.yml@main
+    with:
+      image_name: ci-infra-canary
+      host: ${{ vars.CANARY_DEPLOY_HOST }}
+      ssh_user: ${{ vars.CANARY_DEPLOY_USER }}
+      deploy_dir: /opt/tools/ci-infra-canary
+      healthcheck_url: http://127.0.0.1:18099/healthz
+      ci_templates_ref: main
+      # runner=self with local_registry omitted inherits the org LOCAL_REGISTRY variable.
+      runner: self
+    # Explicit secrets only. build-deploy.yml marks TS_AUTHKEY and
+    # CI_TEMPLATES_PAT required, so a caller that omits them fails validation.
+    secrets:
+      ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+      ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+      SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
+      KNOWN_HOSTS: ${{ secrets.KNOWN_HOSTS }}
+      TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+      CI_TEMPLATES_PAT: ${{ secrets.CI_TEMPLATES_PAT }}

@@ -1,0 +1,14 @@
+services:
+  ci-infra-canary:
+    image: ci-infra-canary:latest
+    container_name: ci-infra-canary
+    ports:
+      - "127.0.0.1:18099:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
