@@ -1,0 +1,41 @@
+# Independent @main build-deploy canary. The fleet pins @v2; this caller
+# rides main so a bad ci-templates commit is caught here before the tag moves.
+name: deploy-canary
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - uv.lock
+      - pyproject.toml
+      - docker-compose.yml
+      - scripts/canary_health_server.py
+      - .github/workflows/deploy-canary.yml
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: zlxlabs/ci-templates/.github/workflows/build-deploy.yml@main
+    with:
+      image_name: ci-infra-canary
+      host: ${{ vars.CANARY_DEPLOY_HOST }}
+      ssh_user: ${{ vars.CANARY_DEPLOY_USER }}
+      deploy_dir: /opt/tools/ci-infra-canary
+      healthcheck_url: http://127.0.0.1:18099/healthz
+      ci_templates_ref: main
+      # runner=self with local_registry omitted inherits the org LOCAL_REGISTRY variable.
+      runner: self
+    # Explicit secrets only. build-deploy.yml marks TS_AUTHKEY and
+    # CI_TEMPLATES_PAT required, so a caller that omits them fails validation.
+    secrets:
+      ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+      ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+      SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
+      KNOWN_HOSTS: ${{ secrets.KNOWN_HOSTS }}
+      TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+      CI_TEMPLATES_PAT: ${{ secrets.CI_TEMPLATES_PAT }}
