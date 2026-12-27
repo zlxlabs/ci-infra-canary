@@ -11,6 +11,36 @@ from pathlib import Path
 ROOT = Path(__file__).parents[1]
 
 
+def _run_script_bodies(workflow: str) -> str:
+    lines = workflow.splitlines()
+    bodies: list[str] = []
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].lstrip()
+        indent = len(lines[index]) - len(stripped)
+        if stripped == "run: |" or stripped.startswith("run: |"):
+            index += 1
+            buf: list[str] = []
+            while index < len(lines):
+                if lines[index].strip() == "":
+                    buf.append(lines[index])
+                    index += 1
+                    continue
+                line_indent = len(lines[index]) - len(lines[index].lstrip())
+                if line_indent <= indent:
+                    break
+                buf.append(lines[index])
+                index += 1
+            bodies.append("\n".join(buf))
+            continue
+        if stripped.startswith("run:"):
+            bodies.append(stripped[len("run:") :])
+            index += 1
+            continue
+        index += 1
+    return "\n".join(bodies)
+
+
 def _load_health_server():
     path = ROOT / "scripts" / "canary_health_server.py"
     spec = importlib.util.spec_from_file_location("canary_health_server", path)
@@ -100,11 +130,12 @@ class DeployCanaryContractTests(unittest.TestCase):
             "docker-compose.yml",
             "scripts/canary_health_server.py",
             ".github/workflows/deploy-canary.yml",
+            ".dockerignore",
         ):
             self.assertRegex(workflow, rf"(?m)^      - {re.escape(path)}\s*$")
         self.assertRegex(
             workflow,
-            r"(?m)^    uses: zlxlabs/ci-templates/\.github/workflows/build-deploy\.yml@main\s*$",
+            r"(?m)^  deploy:\n    needs: check-fresh-sha\n    uses: zlxlabs/ci-templates/\.github/workflows/build-deploy\.yml@main\s*$",
         )
         self.assertRegex(workflow, r"(?m)^      image_name: ci-infra-canary\s*$")
         self.assertRegex(
@@ -138,6 +169,42 @@ class DeployCanaryContractTests(unittest.TestCase):
         self.assertNotRegex(workflow, r"secrets:\s*inherit")
         self.assertIn("ci-infra-canary:latest", (ROOT / "docker-compose.yml").read_text())
         self.assertRegex((ROOT / "Dockerfile").read_text(), r"(?m)^EXPOSE 8000\s*$")
+
+    def test_check_fresh_sha_rejects_reused_image_without_splicing_secrets(self):
+        workflow = (ROOT / ".github/workflows/deploy-canary.yml").read_text()
+        self.assertRegex(workflow, r"(?m)^  check-fresh-sha:\s*$")
+        self.assertRegex(
+            workflow,
+            r"(?m)^    runs-on: \[self-hosted, linux, x64, ci\]\s*$",
+        )
+        self.assertRegex(
+            workflow,
+            r"(?m)^      LOCAL_REGISTRY: \$\{\{\s*vars\.LOCAL_REGISTRY\s*\}\}\s*$",
+        )
+        self.assertRegex(
+            workflow,
+            r"(?m)^      ACR_REGISTRY: crpi-0vsre5argteykh9m\.cn-guangzhou\.personal\.cr\.aliyuncs\.com\s*$",
+        )
+        self.assertRegex(
+            workflow,
+            r"(?m)^      ACR_USERNAME: \$\{\{\s*secrets\.ACR_USERNAME\s*\}\}\s*$",
+        )
+        self.assertRegex(
+            workflow,
+            r"(?m)^      ACR_PASSWORD: \$\{\{\s*secrets\.ACR_PASSWORD\s*\}\}\s*$",
+        )
+        scripts = _run_script_bodies(workflow)
+        self.assertIn('tag="${GITHUB_SHA::12}"', scripts)
+        self.assertIn("docker buildx imagetools inspect", scripts)
+        self.assertIn("::error::canary-reused-image", scripts)
+        self.assertIn('printf \'%s\' "$ACR_PASSWORD" | docker login', scripts)
+        self.assertNotIn("${{", scripts)
+        self.assertNotRegex(scripts, r"secrets\.")
+        self.assertNotRegex(scripts, r"\.ts\.net")
+        self.assertRegex(
+            workflow,
+            r"(?m)^      ssh_user: \$\{\{\s*vars\.CANARY_DEPLOY_USER\s*\}\}\s*$",
+        )
 
 
 if __name__ == "__main__":
