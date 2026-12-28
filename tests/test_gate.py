@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -24,3 +25,34 @@ class GateCallerContractTests(unittest.TestCase):
         self.assertRegex(workflow, r"(?m)^    needs: gate\s*$")
         # 判定走本仓脚本，不宽泛搜索整份日志
         self.assertRegex(workflow, r"python3 scripts/verify_tested_evidence\.py")
+
+    def test_doc_paths_trigger_gate_and_only_receipt_stays_ignored(self):
+        # 纯文档 PR 必须触发 gate：再 paths-ignore **.md / docs/** 会让
+        # gate / primary 缺席，合并前检查空等 120 分钟。.ci-release-receipt
+        # 仍由本 workflow 的 paths-ignore 隔离，交给 release-receipt.yml。
+        workflow = (Path(__file__).parents[1] / ".github/workflows/gate.yml").read_text()
+        self.assertRegex(
+            workflow,
+            r"(?m)^    # .+\n    paths-ignore:\n      - '\.ci-release-receipt'\n",
+        )
+        paths_ignore = re.search(
+            r"(?m)^    paths-ignore:\n(?P<body>(?:      [^\n]*\n)*)",
+            workflow,
+        )
+        self.assertIsNotNone(paths_ignore)
+        entries = [
+            line.strip()[2:].strip("'\"")
+            for line in paths_ignore.group("body").splitlines()
+            if line.strip().startswith("- ")
+        ]
+        self.assertEqual(entries, [".ci-release-receipt"])
+        exempt = re.search(
+            r"(?m)^      review_exempt_paths: \|\n(?P<body>(?:        [^\n]*\n)*)",
+            workflow,
+        )
+        self.assertIsNotNone(exempt)
+        exempt_entries = [
+            line.strip() for line in exempt.group("body").splitlines() if line.strip()
+        ]
+        # gate-v2 只接受目录前缀或精确路径；写入 **.md 会作废整段声明。
+        self.assertEqual(exempt_entries, ["docs/**"])
