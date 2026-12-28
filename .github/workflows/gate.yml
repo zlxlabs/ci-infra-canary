@@ -5,9 +5,8 @@ name: gate
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    # 仅隔离 release-receipt 文件；文档不再 paths-ignore，否则纯文档 PR 不触发 gate（#803）。
     paths-ignore:
-      - '**.md'
-      - 'docs/**'
       - '.ci-release-receipt'
 
 permissions:
@@ -22,6 +21,9 @@ jobs:
       tier: personal
       runner: self
       has_ui: false
+      # 一行一条：目录前缀或精确路径。通配符 **.md 会使整段声明作废，故只列 docs/**。
+      review_exempt_paths: |
+        docs/**
     secrets:
       FEISHU_CI_WEBHOOK: ${{ secrets.FEISHU_CI_WEBHOOK }}
       # 透传 zlxlabs org 级 Silo 凭据（配合 gate 仓 Silo 迁移）
