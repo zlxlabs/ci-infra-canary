@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+junit_args=()
+if [[ -n "${GATE_ARTIFACT_DIR:-}" ]]; then
+  mkdir -p "${GATE_ARTIFACT_DIR}/junit"
+  junit_args=(--junitxml="${GATE_ARTIFACT_DIR}/junit/pytest.xml")
+fi
+
+rc=0
+uv run --locked pytest -q "${junit_args[@]}" || rc=$?
+
+if [[ -n "${GATE_ARTIFACT_DIR:-}" ]]; then
+  outcome="passed"
+  if [[ "$rc" -ne 0 ]]; then
+    outcome="failed"
+  fi
+  printf '{"schema":"gate-quality-result/v1","mode":"full","stage":"tests","outcome":"%s","evidence":"junit"}\n' \
+    "$outcome" > "${GATE_ARTIFACT_DIR}/gate-quality-result.json"
+fi
+
+exit "$rc"
