@@ -3,13 +3,13 @@
 
 usage: verify_tested_evidence.py <job.log> <expected_head_sha>
 
-语义（照抄 gate 仓参考实现 verify_evidence.py，mode 固定为 pytest、merge 只验格式）：
+语义（照抄 gate 仓参考实现 verify_evidence.py，mode 固定为 entry、merge 只验格式）：
 按 \\n 分行、去单个尾部 \\r、剥可选时间戳前缀、首行去 BOM；Emit 区间 = 唯一一行
 等于 HEADER 的行起、其后第一个 `##[endgroup]` 之后、到下一个以 `##[group]Run `
 开头的行之前。区间输出内须恰有一行完整匹配证据行格式，head_sha 等于期望值，
-mode 等于 pytest，且区间内无 GATE-TESTED-EVIDENCE-EMIT-FAILED。
+mode 等于 entry，且区间内无 GATE-TESTED-EVIDENCE-EMIT-FAILED。
 
-成功打印 `TESTED-EVIDENCE-CHECK ok head_sha=... mode=pytest` 并退出 0；
+成功打印 `TESTED-EVIDENCE-CHECK ok head_sha=... mode=entry` 并退出 0；
 失败打印一行可 grep 的 `TESTED-EVIDENCE-CHECK reason=<枚举>` 并非零退出。
 """
 import re
@@ -66,9 +66,9 @@ def main(argv):
     hit = hits[0]
     if hit.group(1) != want_head:
         fail("head_sha_mismatch", f"got={hit.group(1)} want={want_head}")
-    if hit.group(3) != "pytest":
+    if hit.group(3) != "entry":
         fail("mode_mismatch", f"got={hit.group(3)}")
-    print(f"TESTED-EVIDENCE-CHECK ok head_sha={hit.group(1)} mode=pytest")
+    print(f"TESTED-EVIDENCE-CHECK ok head_sha={hit.group(1)} mode=entry")
     return 0
 
 

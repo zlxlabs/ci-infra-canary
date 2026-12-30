@@ -16,7 +16,7 @@ FIXTURES = REPO / "tests" / "fixtures" / "tested_evidence"
 WANT_HEAD = "f6e9913bbf4e179b3562392eb76186056ed28370"
 MERGE_SHA = "2de46fd3ae9cb957a4ef9042e108288f1a994d17"
 FAKE_HEAD = "a" * 40
-EVIDENCE = f"GATE-TESTED-EVIDENCE-V1 head_sha={WANT_HEAD} merge_sha={MERGE_SHA} mode=pytest"
+EVIDENCE = f"GATE-TESTED-EVIDENCE-V1 head_sha={WANT_HEAD} merge_sha={MERGE_SHA} mode=entry"
 
 
 class VerifyTestedEvidenceScriptTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class VerifyTestedEvidenceScriptTests(unittest.TestCase):
             Path(path).unlink(missing_ok=True)
 
     def positive(self):
-        return (FIXTURES / "quality-ok.log").read_text(encoding="utf-8")
+        return (FIXTURES / "quality-ok.log").read_text(encoding="utf-8").replace("mode=pytest", "mode=entry")
 
     def negative(self):
         return (FIXTURES / "quality-no-emit.log").read_text(encoding="utf-8")
@@ -42,7 +42,7 @@ class VerifyTestedEvidenceScriptTests(unittest.TestCase):
     def test_real_quality_log_slice_passes(self):
         proc = self.run_script(self.positive())
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn(f"TESTED-EVIDENCE-CHECK ok head_sha={WANT_HEAD} mode=pytest", proc.stdout)
+        self.assertIn(f"TESTED-EVIDENCE-CHECK ok head_sha={WANT_HEAD} mode=entry", proc.stdout)
 
     def test_real_log_without_emit_region_fails(self):
         proc = self.run_script(self.negative())
@@ -73,11 +73,11 @@ class VerifyTestedEvidenceScriptTests(unittest.TestCase):
         self.assertIn("TESTED-EVIDENCE-CHECK reason=head_sha_mismatch", proc.stdout)
         self.assertIn(f"got={FAKE_HEAD}", proc.stdout)
 
-    def test_mode_entry_fails(self):
-        text = self.positive().replace("mode=pytest", "mode=entry")
+    def test_mode_pytest_fails(self):
+        text = self.positive().replace("mode=entry", "mode=pytest")
         proc = self.run_script(text)
         self.assertEqual(proc.returncode, 1)
-        self.assertIn("TESTED-EVIDENCE-CHECK reason=mode_mismatch got=entry", proc.stdout)
+        self.assertIn("TESTED-EVIDENCE-CHECK reason=mode_mismatch got=pytest", proc.stdout)
 
     def test_emit_failed_marker_inside_region_fails(self):
         warned = (
@@ -91,11 +91,11 @@ class VerifyTestedEvidenceScriptTests(unittest.TestCase):
     def test_forged_evidence_outside_region_is_ignored(self):
         forged = (
             f"2026-11-08T07:04:48.0000000Z GATE-TESTED-EVIDENCE-V1 head_sha={FAKE_HEAD} "
-            f"merge_sha={'b' * 40} mode=pytest"
+            f"merge_sha={'b' * 40} mode=entry"
         )
         proc = self.run_script(forged + "\n" + self.positive())
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn(f"TESTED-EVIDENCE-CHECK ok head_sha={WANT_HEAD} mode=pytest", proc.stdout)
+        self.assertIn(f"TESTED-EVIDENCE-CHECK ok head_sha={WANT_HEAD} mode=entry", proc.stdout)
 
     def test_crlf_line_endings_still_pass(self):
         proc = self.run_script(self.positive().replace("\n", "\r\n"))
